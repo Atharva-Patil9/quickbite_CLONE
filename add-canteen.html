@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Add Canteen — QuickBite</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<nav class="navbar">
+  <div class="container">
+    <a href="index.html" class="brand">QuickBite<span class="dot">.</span></a>
+    <div class="nav-links">
+      <a href="index.html"><span class="label">Canteens</span></a>
+      <a href="my-orders.html"><span class="label">My Orders</span></a>
+      <a href="add-canteen.html"><span class="label">Add Canteen</span></a>
+      <a href="dashboard.html"><span class="label">Staff Login</span></a>
+      <a href="cart.html" class="cart-pill">🛒 <span class="count" id="navCartCount">0</span></a>
+    </div>
+  </div>
+</nav>
+
+<header class="hero" style="padding-bottom:20px;">
+  <div class="container">
+    <span class="eyebrow">For canteen owners</span>
+    <h1>List your <span class="accent">canteen</span></h1>
+    <p>Add your canteen once, then build a menu students can pre-order from.</p>
+  </div>
+</header>
+
+<main class="container">
+
+  <!-- Step 1: Canteen details -->
+  <div class="form-card" id="canteenFormCard">
+    <h2 style="margin-bottom:18px;font-size:1.2rem;">1. Canteen details</h2>
+    <div class="field">
+      <label for="cName">Canteen name</label>
+      <input type="text" id="cName" placeholder="e.g. Main Block Canteen">
+    </div>
+    <div class="field">
+      <label for="cCollege">College name</label>
+      <input type="text" id="cCollege" placeholder="e.g. SJCEM, University of Mumbai">
+    </div>
+    <div class="field">
+      <label>Pick a cover photo</label>
+      <div class="icon-picker" id="cIconPicker"></div>
+      <input type="hidden" id="cIcon" value="">
+    </div>
+    <button class="btn full" id="saveCanteenBtn">Save Canteen &amp; Add Menu →</button>
+  </div>
+
+  <!-- Step 2: Menu items (hidden until canteen saved) -->
+  <div class="form-card" id="menuFormCard" style="display:none;">
+    <h2 style="margin-bottom:6px;font-size:1.2rem;">2. Add menu items</h2>
+    <p class="sub" style="color:var(--charcoal-soft);font-size:0.85rem;margin-bottom:18px;">Add as many as you like. You can always come back later.</p>
+
+    <div class="field-row">
+      <div class="field">
+        <label for="iName">Item name</label>
+        <input type="text" id="iName" placeholder="e.g. Veg Puff">
+      </div>
+      <div class="field" style="max-width:110px;">
+        <label for="iPrice">Price (₹)</label>
+        <input type="number" id="iPrice" placeholder="20">
+      </div>
+    </div>
+    <div class="field-row">
+      <div class="field">
+        <label for="iCategory">Category</label>
+        <select id="iCategory">
+          <option>Snacks</option>
+          <option>Meals</option>
+          <option>Beverages</option>
+          <option>Desserts</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Photo</label>
+        <div class="icon-picker" id="iIconPicker"></div>
+        <input type="hidden" id="iIcon" value="">
+      </div>
+    </div>
+    <div class="field">
+      <label>Type</label>
+      <div class="radio-group" id="vegGroup">
+        <label class="radio-chip veg-c selected" data-val="true">🟢 Veg</label>
+        <label class="radio-chip nonveg-c" data-val="false">🔴 Non-Veg</label>
+      </div>
+    </div>
+    <button class="btn ghost full" id="addItemBtn" style="margin-bottom:22px;">+ Add Item to Menu</button>
+
+    <div id="itemList"></div>
+
+    <button class="btn full" id="doneBtn" style="text-align:center;margin-top:10px;">Done — View Menu</button>
+  </div>
+
+</main>
+
+<footer>QuickBite — built for busy breaks 🍔</footer>
+
+<script src="js/data.js"></script>
+<script>
+  function buildPicker(containerId, hiddenId) {
+    const el = document.getElementById(containerId);
+    const hidden = document.getElementById(hiddenId);
+    el.innerHTML = ICONS.map((url, idx) => `
+      <label>
+        <input type="radio" name="${hiddenId}" value="${url}" ${idx === 0 ? 'checked' : ''}>
+        <img src="${url}" alt="option ${idx+1}" loading="lazy">
+      </label>`).join('');
+    hidden.value = ICONS[0];
+    el.querySelectorAll('input').forEach(inp => {
+      inp.addEventListener('change', () => { if (inp.checked) hidden.value = inp.value; });
+    });
+  }
+  buildPicker('cIconPicker', 'cIcon');
+  buildPicker('iIconPicker', 'iIcon');
+  const iconSelect = document.getElementById('cIcon');
+  const iIconSelect = document.getElementById('iIcon');
+
+  let vegVal = true;
+  document.querySelectorAll('#vegGroup .radio-chip').forEach(chip => {
+    chip.addEventListener('click', () => {
+      document.querySelectorAll('#vegGroup .radio-chip').forEach(c => c.classList.remove('selected'));
+      chip.classList.add('selected');
+      vegVal = chip.dataset.val === 'true';
+    });
+  });
+
+  let newCanteenId = null;
+  let localItems = [];
+
+  document.getElementById('saveCanteenBtn').addEventListener('click', () => {
+    const name = document.getElementById('cName').value.trim();
+    const college = document.getElementById('cCollege').value.trim();
+
+    if (!name || !college) { alert('Please fill in the canteen name and college name.'); return; }
+    if (name.length > 60 || college.length > 80) { alert('Please keep names a bit shorter.'); return; }
+
+    const duplicate = Store.getCanteens().some(c =>
+      c.name.toLowerCase() === name.toLowerCase() && c.college.toLowerCase() === college.toLowerCase()
+    );
+    if (duplicate) { alert('A canteen with this exact name already exists for this college.'); return; }
+
+    newCanteenId = 'c' + Date.now();
+    Store.addCanteen({ id: newCanteenId, name, college, icon: iconSelect.value });
+
+    document.getElementById('canteenFormCard').style.display = 'none';
+    document.getElementById('menuFormCard').style.display = 'block';
+  });
+
+  function renderItemList() {
+    const el = document.getElementById('itemList');
+    if (localItems.length === 0) { el.innerHTML = ''; return; }
+    el.innerHTML = localItems.map(it => `
+      <div class="menu-item-row">
+        <span class="mi-icon">${imgTag(it.icon, it.name)}</span>
+        <span class="mi-name">${it.name}</span>
+        <span class="mi-price">₹${it.price}</span>
+        <span class="tag ${it.veg ? 'veg' : 'nonveg'}">${it.veg ? 'Veg' : 'Non-Veg'}</span>
+      </div>
+    `).join('');
+  }
+
+  document.getElementById('addItemBtn').addEventListener('click', () => {
+    const name = document.getElementById('iName').value.trim();
+    const priceRaw = document.getElementById('iPrice').value;
+    const price = parseInt(priceRaw, 10);
+    const category = document.getElementById('iCategory').value;
+    const icon = iIconSelect.value;
+
+    if (!name) { alert('Please enter an item name.'); return; }
+    if (name.length > 50) { alert('Please keep the item name a bit shorter.'); return; }
+    if (priceRaw === '' || !Number.isFinite(price) || price <= 0) { alert('Please enter a valid price greater than ₹0.'); return; }
+    if (price > 2000) { alert('That price looks too high for a canteen item — please double-check.'); return; }
+
+    const duplicateInSession = localItems.some(it => it.name.toLowerCase() === name.toLowerCase());
+    if (duplicateInSession) { alert('You already added an item with this name to this menu.'); return; }
+
+    const item = { id: 'm' + Date.now() + Math.floor(Math.random()*99), canteenId: newCanteenId, name, price, category, veg: vegVal, icon, available: true, popular: false };
+    Store.addMenuItem(item);
+    localItems.push(item);
+    renderItemList();
+
+    document.getElementById('iName').value = '';
+    document.getElementById('iPrice').value = '';
+    document.getElementById('iName').focus();
+  });
+
+  document.getElementById('doneBtn').addEventListener('click', () => {
+    if (!newCanteenId) return; // guard: shouldn't be reachable before step 1, but just in case
+    if (localItems.length === 0) {
+      const proceed = confirm('You haven\'t added any menu items yet. Students won\'t be able to order anything. Continue anyway?');
+      if (!proceed) return;
+    }
+    location.href = `menu.html?canteen=${newCanteenId}`;
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>QuickBite — Skip the Queue</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<nav class="navbar">
+  <div class="container">
+    <a href="index.html" class="brand">QuickBite<span class="dot">.</span></a>
+    <div class="nav-links">
+      <a href="index.html"><span class="label">Canteens</span></a>
+      <a href="my-orders.html"><span class="label">My Orders</span></a>
+      <a href="add-canteen.html"><span class="label">Add Canteen</span></a>
+      <a href="dashboard.html"><span class="label">Staff Login</span></a>
+      <a href="cart.html" class="cart-pill">🛒 <span class="count" id="navCartCount">0</span></a>
+    </div>
+  </div>
+</nav>
+
+<header class="hero">
+  <div class="container">
+    <span class="eyebrow">Order ahead, skip the line</span>
+    <h1>Your break is short.<br>The queue <span class="accent">shouldn't be.</span></h1>
+    <p>Browse your college canteen's menu, order before you get there, and walk straight to pickup when it's ready.</p>
+    <a href="#canteens" class="btn">Browse Canteens ↓</a>
+  </div>
+</header>
+
+<main class="container" id="canteens">
+  <div class="search-bar" style="margin-left:auto;margin-right:auto;">
+    <span>🔍</span>
+    <input type="text" id="canteenSearch" placeholder="Search canteen or college…" autocomplete="off">
+  </div>
+  <div class="section-head">
+    <h2>Canteens near you</h2>
+    <span class="sub" id="canteenCount"></span>
+  </div>
+  <div class="canteen-grid" id="canteenGrid"></div>
+</main>
+
+<footer>QuickBite — built for busy breaks 🍔</footer>
+
+<script src="js/data.js"></script>
+<script>
+  const grid = document.getElementById('canteenGrid');
+  const allCanteens = Store.getCanteens();
+  let searchTerm = '';
+
+  function renderCanteens() {
+    let canteens = allCanteens;
+    if (searchTerm.trim()) {
+      const q = searchTerm.trim().toLowerCase();
+      canteens = canteens.filter(c => c.name.toLowerCase().includes(q) || c.college.toLowerCase().includes(q));
+    }
+    document.getElementById('canteenCount').textContent = canteens.length + ' available';
+
+    if (allCanteens.length === 0) {
+      grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1">
+        <div class="icon">🍽️</div>
+        <p>No canteens listed yet. <a href="add-canteen.html" style="color:var(--red);font-weight:600;">Add the first one</a></p>
+      </div>`;
+      return;
+    }
+    if (canteens.length === 0) {
+      grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1"><div class="icon">🔍</div><p>No canteens match your search.</p></div>`;
+      return;
+    }
+
+    grid.innerHTML = canteens.map(c => {
+      const items = Store.getMenuByCanteen(c.id);
+      const availableCount = items.filter(i => i.available !== false).length;
+      const busy = Store.isBusy(c.id);
+      return `
+      <a href="menu.html?canteen=${c.id}" class="canteen-card">
+        <div class="canteen-cover">${imgTag(c.icon, c.name)}</div>
+        <div class="canteen-body">
+          <h3>${c.name}</h3>
+          <div class="college">${c.college}</div>
+          <div class="tags">
+            <span class="tag">${availableCount} items</span>
+            <span class="tag ${busy ? 'busy' : 'quiet'}">${busy ? '🔴 Busy' : '🟢 Quiet'}</span>
+          </div>
+          <span class="btn ghost" style="margin-top:auto;justify-content:center;">View Menu</span>
+        </div>
+      </a>`;
+    }).join('');
+  }
+
+  document.getElementById('canteenSearch').addEventListener('input', (e) => {
+    searchTerm = e.target.value;
+    renderCanteens();
+  });
+
+  onCrossTabChange(renderCanteens);
+  renderCanteens();
+</script>
+</body>
+</html>

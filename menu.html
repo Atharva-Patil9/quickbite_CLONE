@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Menu — QuickBite</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<nav class="navbar">
+  <div class="container">
+    <a href="index.html" class="brand">QuickBite<span class="dot">.</span></a>
+    <div class="nav-links">
+      <a href="index.html"><span class="label">Canteens</span></a>
+      <a href="my-orders.html"><span class="label">My Orders</span></a>
+      <a href="add-canteen.html"><span class="label">Add Canteen</span></a>
+      <a href="dashboard.html"><span class="label">Staff Login</span></a>
+      <a href="cart.html" class="cart-pill">🛒 <span class="count" id="navCartCount">0</span></a>
+    </div>
+  </div>
+</nav>
+
+<header class="hero" style="padding-bottom:16px;text-align:left;">
+  <div class="container">
+    <a href="index.html" style="color:var(--charcoal-soft);font-size:0.85rem;">← All Canteens</a>
+    <h1 id="canteenName" style="margin-top:10px;font-size:2rem;">Loading…</h1>
+    <p id="canteenCollege" style="margin:6px 0 0;"></p>
+  </div>
+</header>
+
+<main class="container">
+  <div id="etaBanner"></div>
+
+  <div class="search-bar">
+    <span>🔍</span>
+    <input type="text" id="searchInput" placeholder="Search for a dish…" autocomplete="off">
+  </div>
+
+  <div class="filter-bar" id="filterBar"></div>
+  <div class="card-grid" id="menuGrid"></div>
+</main>
+
+<footer>QuickBite — built for busy breaks 🍔</footer>
+
+<div class="toast" id="toast"></div>
+
+<script src="js/data.js"></script>
+<script>
+  const params = new URLSearchParams(location.search);
+  const canteenId = params.get('canteen');
+  const canteen = Store.getCanteen(canteenId);
+
+  if (!canteen) {
+    document.getElementById('canteenName').textContent = 'Canteen not found';
+    document.getElementById('canteenCollege').innerHTML = '<a href="index.html" style="color:var(--red);font-weight:600;">← Go back to all canteens</a>';
+  } else {
+    document.getElementById('canteenName').innerHTML = imgTag(canteen.icon, canteen.name, 'chip-img') + ' ' + canteen.name;
+    document.getElementById('canteenCollege').textContent = canteen.college;
+
+    const eta = Store.estimateWaitMinutes(canteenId);
+    const busy = Store.isBusy(canteenId);
+    document.getElementById('etaBanner').innerHTML = `
+      <div class="eta-banner">⏱️ Est. wait right now: ~${eta} min</div>
+      <span class="tag ${busy ? 'busy' : 'quiet'}" style="margin-left:10px;">${busy ? '🔴 Busy' : '🟢 Quiet'}</span>
+    `;
+  }
+
+  // Guard: drop any cart items that vanished or went unavailable since last visit
+  let { removedNames } = canteen ? Store.sanitizeCart() : { removedNames: [] };
+  let cart = Store.getCart();
+
+  const allItems = canteen ? Store.getMenuByCanteen(canteenId) : [];
+  const categories = ['All', ...new Set(allItems.map(i => i.category))];
+  let activeFilter = 'All';
+  let searchTerm = '';
+
+  function showToast(msg) {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    setTimeout(() => t.classList.remove('show'), 3200);
+  }
+
+  if (removedNames.length > 0) {
+    showToast(`Removed from cart (no longer available): ${removedNames.join(', ')}`);
+  }
+
+  function renderFilters() {
+    document.getElementById('filterBar').innerHTML = categories.map(cat =>
+      `<button class="filter-chip ${cat === activeFilter ? 'active' : ''}" data-cat="${cat}">${cat}</button>`
+    ).join('');
+    document.querySelectorAll('.filter-chip').forEach(chip => {
+      chip.addEventListener('click', () => { activeFilter = chip.dataset.cat; renderFilters(); renderMenu(); });
+    });
+  }
+
+  function qtyFor(itemId) { return cart.items[itemId] || 0; }
+
+  function renderMenu() {
+    let items = activeFilter === 'All' ? allItems : allItems.filter(i => i.category === activeFilter);
+    if (searchTerm.trim()) {
+      const q = searchTerm.trim().toLowerCase();
+      items = items.filter(i => i.name.toLowerCase().includes(q));
+    }
+
+    const grid = document.getElementById('menuGrid');
+    if (!canteen) { grid.innerHTML = ''; return; }
+
+    if (items.length === 0) {
+      grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1"><div class="icon">🔍</div><p>No dishes match. Try a different search or category.</p></div>`;
+      return;
+    }
+
+    grid.innerHTML = items.map(item => {
+      const q = qtyFor(item.id);
+      const soldOut = item.available === false;
+      return `
+      <div class="food-card ${soldOut ? 'unavailable' : ''}">
+        <div class="food-thumb">${imgTag(item.icon, item.name)}</div>
+        <div class="food-body">
+          <div class="food-top">
+            <span class="food-name">${item.name}</span>
+            <span class="tag ${item.veg ? 'veg' : 'nonveg'}">${item.veg ? '🟢' : '🔴'}</span>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            ${item.popular && !soldOut ? '<span class="tag popular">🔥 Popular</span>' : ''}
+            ${soldOut ? '<span class="tag soldout">Sold Out</span>' : ''}
+          </div>
+          <div class="food-price">₹${item.price}</div>
+          <div class="food-footer">
+            ${soldOut
+              ? `<button class="add-btn" disabled style="opacity:0.5;cursor:not-allowed;">Unavailable</button>`
+              : q === 0
+                ? `<button class="add-btn" data-id="${item.id}">Add +</button>`
+                : `<div class="qty-stepper">
+                     <button data-id="${item.id}" data-action="dec">−</button>
+                     <span>${q}</span>
+                     <button data-id="${item.id}" data-action="inc">+</button>
+                   </div>`
+            }
+          </div>
+        </div>
+      </div>`;
+    }).join('');
+
+    grid.querySelectorAll('.add-btn:not(:disabled)').forEach(btn => btn.addEventListener('click', () => changeQty(btn.dataset.id, 1)));
+    grid.querySelectorAll('.qty-stepper button').forEach(btn => btn.addEventListener('click', () => {
+      changeQty(btn.dataset.id, btn.dataset.action === 'inc' ? 1 : -1);
+    }));
+  }
+
+  function changeQty(itemId, delta) {
+    const item = Store.getMenuItem(itemId);
+    if (!item || item.available === false) { showToast('That item just went out of stock.'); renderMenu(); return; }
+
+    if (cart.canteenId && cart.canteenId !== canteenId && cartCount() > 0) {
+      const ok = confirm('Your cart has items from another canteen. Starting a new order here will clear it. Continue?');
+      if (!ok) return;
+      cart = { canteenId: canteenId, items: {} };
+    }
+    cart.canteenId = canteenId;
+    const current = cart.items[itemId] || 0;
+    const next = Math.max(0, current + delta);
+    if (next === 0) delete cart.items[itemId]; else cart.items[itemId] = next;
+    Store.saveCart(cart);
+    renderNavCartCount();
+    renderMenu();
+  }
+
+  document.getElementById('searchInput').addEventListener('input', (e) => {
+    searchTerm = e.target.value;
+    renderMenu();
+  });
+
+  // Live updates if staff mark something unavailable in another tab
+  onCrossTabChange(() => {
+    const res = Store.sanitizeCart();
+    cart = Store.getCart();
+    if (res.removedNames.length) showToast(`Removed from cart (no longer available): ${res.removedNames.join(', ')}`);
+    renderNavCartCount();
+    renderMenu();
+  });
+
+  renderFilters();
+  renderMenu();
+</script>
+</body>
+</html>

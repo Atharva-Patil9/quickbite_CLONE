@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Staff Dashboard — QuickBite</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<nav class="navbar">
+  <div class="container">
+    <a href="index.html" class="brand">QuickBite<span class="dot">.</span></a>
+    <div class="nav-links">
+      <a href="index.html"><span class="label">Canteens</span></a>
+      <a href="my-orders.html"><span class="label">My Orders</span></a>
+      <a href="add-canteen.html"><span class="label">Add Canteen</span></a>
+      <a href="dashboard.html"><span class="label">Staff Login</span></a>
+      <a href="cart.html" class="cart-pill">🛒 <span class="count" id="navCartCount">0</span></a>
+    </div>
+  </div>
+</nav>
+
+<header class="hero" style="padding-bottom:12px;text-align:left;">
+  <div class="container">
+    <span class="eyebrow">Staff view</span>
+    <h1 style="font-size:2rem;">Canteen Dashboard</h1>
+    <p style="margin:6px 0 0;">Select your canteen to manage orders and menu availability.</p>
+  </div>
+</header>
+
+<main class="container">
+  <div class="dash-tabs" id="canteenTabs"></div>
+
+  <div class="analytics-strip" id="analyticsStrip"></div>
+
+  <div class="filter-bar" style="margin-bottom:6px;">
+    <button class="filter-chip active" data-view="orders">📋 Orders</button>
+    <button class="filter-chip" data-view="menu">🍽️ Manage Menu</button>
+  </div>
+
+  <div id="ordersView">
+    <div class="order-board" id="board"></div>
+  </div>
+
+  <div id="menuView" style="display:none;padding-bottom:60px;">
+    <p style="color:var(--charcoal-soft);font-size:0.85rem;margin:14px 0;">Toggle an item off when it runs out — students will see it as sold out immediately.</p>
+    <div id="menuManageList"></div>
+  </div>
+</main>
+
+<footer>QuickBite — built for busy breaks 🍔</footer>
+
+<script src="js/data.js"></script>
+<script>
+  const canteens = Store.getCanteens();
+  let activeCanteen = canteens[0] ? canteens[0].id : null;
+  let activeView = 'orders';
+
+  function renderTabs() {
+    const tabs = document.getElementById('canteenTabs');
+    if (canteens.length === 0) { tabs.innerHTML = ''; return; }
+    tabs.innerHTML = canteens.map(c =>
+      `<button class="filter-chip ${c.id === activeCanteen ? 'active' : ''}" data-id="${c.id}">${imgTag(c.icon, c.name, 'chip-img')} ${c.name}</button>`
+    ).join('');
+    tabs.querySelectorAll('button').forEach(btn => btn.addEventListener('click', () => {
+      activeCanteen = btn.dataset.id; renderTabs(); renderAll();
+    }));
+  }
+
+  function renderAnalytics() {
+    const strip = document.getElementById('analyticsStrip');
+    if (!activeCanteen) { strip.innerHTML = ''; return; }
+    const a = Store.getCanteenAnalytics(activeCanteen);
+    const busy = Store.isBusy(activeCanteen);
+    strip.innerHTML = `
+      <div class="stat-card">
+        <div class="stat-label">Total Orders</div>
+        <div class="stat-value">${a.totalOrders}</div>
+        <div class="stat-sub">${a.pending} in queue right now</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Revenue</div>
+        <div class="stat-value">₹${a.revenue}</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Top Item</div>
+        <div class="stat-value" style="font-size:1.1rem;">${a.topItem ? a.topItem : '—'}</div>
+        <div class="stat-sub">${a.topItem ? a.topQty + ' sold' : 'No orders yet'}</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Status</div>
+        <div class="stat-value" style="font-size:1.1rem;color:${busy ? 'var(--red)' : 'var(--green)'};">${busy ? '🔴 Busy' : '🟢 Quiet'}</div>
+        <div class="stat-sub">${a.avgRating ? '⭐ ' + a.avgRating.toFixed(1) + ' avg rating' : 'No ratings yet'}</div>
+      </div>
+    `;
+  }
+
+  function orderCard(order, nextAction) {
+    const itemsSummary = order.items.map(i => `${i.qty}× ${i.name}`).join(', ');
+    return `
+    <div class="order-card">
+      <div class="oid">${order.id}</div>
+      <div class="oitems">${itemsSummary}<br><strong>₹${order.total}</strong></div>
+      <div class="oactions">${nextAction}</div>
+    </div>`;
+  }
+
+  function emptyCol() { return `<div class="empty-state" style="padding:24px 12px;"><span style="font-size:1.4rem;">–</span></div>`; }
+
+  function renderBoard() {
+    const board = document.getElementById('board');
+    if (!activeCanteen) {
+      board.innerHTML = `<div class="empty-state" style="grid-column:1/-1"><div class="icon">🏪</div><p>No canteens yet. <a href="add-canteen.html" style="color:var(--red);font-weight:600;">Add one</a> to start receiving orders.</p></div>`;
+      return;
+    }
+    const orders = Store.getOrdersByCanteen(activeCanteen).sort((a,b) => b.timestamp - a.timestamp);
+    const preparing = orders.filter(o => o.status === 'preparing');
+    const ready = orders.filter(o => o.status === 'ready');
+    const collected = orders.filter(o => o.status === 'collected');
+
+    board.innerHTML = `
+      <div class="board-col">
+        <h3>🟡 Preparing <span class="col-count">${preparing.length}</span></h3>
+        ${preparing.map(o => orderCard(o, `<button class="btn-advance" data-id="${o.id}" data-to="ready">Mark Ready</button>`)).join('') || emptyCol()}
+      </div>
+      <div class="board-col">
+        <h3>🟢 Ready <span class="col-count">${ready.length}</span></h3>
+        ${ready.map(o => orderCard(o, `<button class="btn-collect" data-id="${o.id}" data-to="collected">Mark Collected</button>`)).join('') || emptyCol()}
+      </div>
+      <div class="board-col">
+        <h3>✅ Collected <span class="col-count">${collected.length}</span></h3>
+        ${collected.slice(0, 15).map(o => orderCard(o, `<span style="color:var(--charcoal-soft);font-size:0.8rem;">Done</span>`)).join('') || emptyCol()}
+      </div>
+    `;
+
+    board.querySelectorAll('button[data-to]').forEach(btn => btn.addEventListener('click', () => {
+      Store.updateOrderStatus(btn.dataset.id, btn.dataset.to);
+      renderAll();
+    }));
+  }
+
+  function renderMenuManage() {
+    const wrap = document.getElementById('menuManageList');
+    if (!activeCanteen) { wrap.innerHTML = ''; return; }
+    const items = Store.getMenuByCanteen(activeCanteen);
+    if (items.length === 0) {
+      wrap.innerHTML = `<div class="empty-state"><div class="icon">🍽️</div><p>No menu items yet for this canteen.</p></div>`;
+      return;
+    }
+    wrap.innerHTML = items.map(it => `
+      <div class="menu-manage-row">
+        <span class="mi-icon">${imgTag(it.icon, it.name)}</span>
+        <span class="mi-name">${it.name}${it.popular ? ' 🔥' : ''}</span>
+        <span class="mi-price">₹${it.price}</span>
+        <span class="tag ${it.veg ? 'veg' : 'nonveg'}">${it.veg ? 'Veg' : 'Non-Veg'}</span>
+        <span style="font-size:0.78rem;color:var(--charcoal-soft);min-width:56px;text-align:right;">${it.available === false ? 'Sold out' : 'In stock'}</span>
+        <label class="toggle-switch">
+          <input type="checkbox" data-toggle="${it.id}" ${it.available !== false ? 'checked' : ''}>
+          <span class="slider"></span>
+        </label>
+      </div>
+    `).join('');
+
+    wrap.querySelectorAll('[data-toggle]').forEach(input => {
+      input.addEventListener('change', () => {
+        Store.setItemAvailability(input.dataset.toggle, input.checked);
+        renderMenuManage(); // refresh "In stock / Sold out" label
+      });
+    });
+  }
+
+  function renderAll() {
+    renderAnalytics();
+    if (activeView === 'orders') renderBoard(); else renderMenuManage();
+  }
+
+  document.querySelectorAll('.filter-bar [data-view]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      activeView = btn.dataset.view;
+      document.querySelectorAll('.filter-bar [data-view]').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      document.getElementById('ordersView').style.display = activeView === 'orders' ? 'block' : 'none';
+      document.getElementById('menuView').style.display = activeView === 'menu' ? 'block' : 'none';
+      renderAll();
+    });
+  });
+
+  onCrossTabChange(renderAll);
+  renderTabs();
+  renderAll();
+  setInterval(renderAll, 3000);
+</script>
+</body>
+</html>

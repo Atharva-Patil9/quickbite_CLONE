@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>My Orders — QuickBite</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<nav class="navbar">
+  <div class="container">
+    <a href="index.html" class="brand">QuickBite<span class="dot">.</span></a>
+    <div class="nav-links">
+      <a href="index.html"><span class="label">Canteens</span></a>
+      <a href="my-orders.html"><span class="label">My Orders</span></a>
+      <a href="add-canteen.html"><span class="label">Add Canteen</span></a>
+      <a href="dashboard.html"><span class="label">Staff Login</span></a>
+      <a href="cart.html" class="cart-pill">🛒 <span class="count" id="navCartCount">0</span></a>
+    </div>
+  </div>
+</nav>
+
+<header class="hero" style="padding-bottom:12px;text-align:left;">
+  <div class="container">
+    <h1 style="font-size:2rem;">My Orders</h1>
+    <p style="margin:6px 0 0;">Orders placed from this device.</p>
+  </div>
+</header>
+
+<main class="container" style="padding-bottom:60px;">
+  <div id="ordersList"></div>
+</main>
+
+<footer>QuickBite — built for busy breaks 🍔</footer>
+
+<div class="toast" id="toast"></div>
+
+<script src="js/data.js"></script>
+<script>
+  function showToast(msg) {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    setTimeout(() => t.classList.remove('show'), 3200);
+  }
+
+  function statusLabel(status) {
+    if (status === 'ready') return { cls: 'ready', text: '🟢 Ready' };
+    if (status === 'collected') return { cls: 'collected', text: '✅ Collected' };
+    return { cls: 'preparing', text: '🟡 Preparing' };
+  }
+
+  function render() {
+    const orders = Store.getMyOrders(); // already newest-first
+    const wrap = document.getElementById('ordersList');
+
+    if (orders.length === 0) {
+      wrap.innerHTML = `<div class="empty-state">
+        <div class="icon">🧾</div>
+        <p>No orders yet from this device.</p>
+        <a href="index.html" class="btn" style="margin-top:14px;">Browse Canteens</a>
+      </div>`;
+      return;
+    }
+
+    wrap.innerHTML = orders.map(order => {
+      const canteen = Store.getCanteen(order.canteenId);
+      const s = statusLabel(order.status);
+      const itemsSummary = order.items.map(i => `${i.qty}× ${i.name}`).join(', ');
+      const canReorder = !!canteen; // only if the canteen still exists
+      return `
+      <div class="order-history-card">
+        <div class="oh-top">
+          <span class="oh-id">${order.id}</span>
+          <span class="status-badge ${s.cls}">${s.text}</span>
+        </div>
+        <div class="oh-canteen">${canteen ? imgTag(canteen.icon, canteen.name, 'chip-img') + ' ' + canteen.name : 'Canteen no longer listed'}</div>
+        <div class="oh-items">${itemsSummary}<br><strong>₹${order.total}</strong>${order.rating ? ` &nbsp;•&nbsp; ${'★'.repeat(order.rating)}${'☆'.repeat(5-order.rating)}` : ''}</div>
+        <div class="oh-actions">
+          <a href="order.html?id=${order.id}" class="btn ghost" style="padding:9px 18px;font-size:0.85rem;">View Ticket</a>
+          ${canReorder ? `<button class="btn" style="padding:9px 18px;font-size:0.85rem;" data-reorder="${order.id}">Order Again</button>` : ''}
+        </div>
+      </div>`;
+    }).join('');
+
+    wrap.querySelectorAll('[data-reorder]').forEach(btn => {
+      btn.addEventListener('click', () => reorder(btn.dataset.reorder));
+    });
+  }
+
+  function reorder(orderId) {
+    const order = Store.getOrder(orderId);
+    if (!order) { showToast('That order no longer exists.'); return; }
+    const canteen = Store.getCanteen(order.canteenId);
+    if (!canteen) { showToast('That canteen is no longer listed.'); return; }
+
+    // Build a fresh cart, skipping anything now unavailable or removed from the menu entirely
+    const currentMenu = Store.getMenuByCanteen(order.canteenId);
+    const newCartItems = {};
+    const skipped = [];
+
+    order.items.forEach(orderedItem => {
+      const liveItem = currentMenu.find(m => m.name === orderedItem.name);
+      if (!liveItem || liveItem.available === false) {
+        skipped.push(orderedItem.name);
+      } else {
+        newCartItems[liveItem.id] = (newCartItems[liveItem.id] || 0) + orderedItem.qty;
+      }
+    });
+
+    if (Object.keys(newCartItems).length === 0) {
+      showToast('None of these items are available right now.');
+      return;
+    }
+
+    Store.saveCart({ canteenId: order.canteenId, items: newCartItems });
+    if (skipped.length) showToast(`Added to cart. Skipped (unavailable): ${skipped.join(', ')}`);
+    location.href = 'cart.html';
+  }
+
+  onCrossTabChange(render);
+  render();
+</script>
+</body>
+</html>

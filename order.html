@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Order Confirmed — QuickBite</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<nav class="navbar">
+  <div class="container">
+    <a href="index.html" class="brand">QuickBite<span class="dot">.</span></a>
+    <div class="nav-links">
+      <a href="index.html"><span class="label">Canteens</span></a>
+      <a href="my-orders.html"><span class="label">My Orders</span></a>
+      <a href="add-canteen.html"><span class="label">Add Canteen</span></a>
+      <a href="dashboard.html"><span class="label">Staff Login</span></a>
+      <a href="cart.html" class="cart-pill">🛒 <span class="count" id="navCartCount">0</span></a>
+    </div>
+  </div>
+</nav>
+
+<div class="ticket-wrap">
+  <div id="ticketArea"></div>
+</div>
+
+<div class="container" style="text-align:center;padding-bottom:60px;display:flex;gap:12px;justify-content:center;flex-wrap:wrap;">
+  <a href="my-orders.html" class="btn ghost">View My Orders</a>
+  <a href="index.html" class="btn ghost">Order From Another Canteen</a>
+</div>
+
+<footer>QuickBite — built for busy breaks 🍔</footer>
+
+<script src="js/data.js"></script>
+<script>
+  const params = new URLSearchParams(location.search);
+  const orderId = params.get('id');
+
+  function statusMeta(status) {
+    if (status === 'ready') return { cls: 'ready', label: 'Ready for pickup', note: 'Show this at the counter to collect your order.' };
+    if (status === 'collected') return { cls: 'ready', label: 'Collected ✓', note: 'Enjoy your food! Thanks for using QuickBite.' };
+    return { cls: 'preparing', label: 'Preparing your order', note: "We'll update this the moment it's ready. Feel free to wait nearby." };
+  }
+
+  function starsHtml(order) {
+    if (order.status !== 'collected') return '';
+    if (order.rating) {
+      return `<div class="star-row locked">${[1,2,3,4,5].map(n => `<span style="font-size:1.4rem;color:${n <= order.rating ? 'var(--amber)' : 'var(--line)'};">★</span>`).join('')}</div>
+              <div style="text-align:center;font-size:0.78rem;color:var(--charcoal-soft);">Thanks for rating!</div>`;
+    }
+    return `<div style="text-align:center;font-size:0.85rem;font-weight:600;margin-top:14px;">Rate your order</div>
+            <div class="star-row" id="starRow">${[1,2,3,4,5].map(n => `<button data-n="${n}">★</button>`).join('')}</div>`;
+  }
+
+  function renderTicket() {
+    const order = Store.getOrder(orderId);
+    const area = document.getElementById('ticketArea');
+    if (!order) {
+      area.innerHTML = `<div class="ticket"><div class="ticket-body" style="text-align:center;padding:30px 24px;">
+        <p style="font-weight:600;">Order not found.</p>
+        <p style="color:var(--charcoal-soft);font-size:0.85rem;">It may have been placed on a different device — QuickBite stores orders locally per browser.</p>
+        <a href="index.html" class="btn" style="margin-top:16px;">Browse Canteens</a>
+      </div></div>`;
+      return;
+    }
+
+    const canteen = Store.getCanteen(order.canteenId);
+    const meta = statusMeta(order.status);
+
+    area.innerHTML = `
+    <div class="ticket">
+      <div class="ticket-head">
+        <div class="label">Your Token Number</div>
+        <div class="num">${order.id}</div>
+      </div>
+      <div class="ticket-perf"></div>
+      <div class="ticket-body">
+        <div class="ticket-status ${meta.cls}" id="statusBox">
+          <span class="status-dot"></span>
+          <span id="statusText">${meta.label}</span>
+        </div>
+        <div style="font-weight:600;font-size:0.9rem;margin-bottom:8px;color:var(--charcoal-soft);">
+          ${canteen ? imgTag(canteen.icon, canteen.name, 'chip-img') + ' ' + canteen.name : 'Canteen unavailable'}
+        </div>
+        ${order.items.map(it => `
+          <div class="ticket-item-row">
+            <span>${imgTag(it.icon, it.name, 'chip-img')} ${it.name} × ${it.qty}</span>
+            <span>₹${it.price * it.qty}</span>
+          </div>
+        `).join('')}
+        <div class="ticket-divider"></div>
+        <div class="ticket-total"><span>Total</span><span>₹${order.total}</span></div>
+        <div class="ticket-note">${meta.note}</div>
+        ${starsHtml(order)}
+      </div>
+    </div>`;
+
+    const starRow = document.getElementById('starRow');
+    if (starRow) {
+      starRow.querySelectorAll('button').forEach(btn => btn.addEventListener('click', () => {
+        Store.rateOrder(orderId, parseInt(btn.dataset.n, 10));
+        renderTicket();
+      }));
+    }
+  }
+
+  renderTicket();
+
+  // Simulate kitchen progress for the demo: auto-flip to Ready after ~8s if still preparing
+  const initialOrder = Store.getOrder(orderId);
+  if (initialOrder && initialOrder.status === 'preparing') {
+    setTimeout(() => {
+      const o = Store.getOrder(orderId);
+      if (o && o.status === 'preparing') { // guard: don't overwrite if staff already advanced/collected it
+        Store.updateOrderStatus(orderId, 'ready');
+        renderTicket();
+      }
+    }, 8000);
+  }
+
+  // Live sync: staff dashboard (another tab) can advance status; reflect it here immediately
+  onCrossTabChange(renderTicket);
+  // Fallback polling in case the storage event doesn't fire (some mobile browsers)
+  setInterval(renderTicket, 3000);
+</script>
+</body>
+</html>

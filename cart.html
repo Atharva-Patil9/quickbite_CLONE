@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Your Cart — QuickBite</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<nav class="navbar">
+  <div class="container">
+    <a href="index.html" class="brand">QuickBite<span class="dot">.</span></a>
+    <div class="nav-links">
+      <a href="index.html"><span class="label">Canteens</span></a>
+      <a href="my-orders.html"><span class="label">My Orders</span></a>
+      <a href="add-canteen.html"><span class="label">Add Canteen</span></a>
+      <a href="dashboard.html"><span class="label">Staff Login</span></a>
+      <a href="cart.html" class="cart-pill">🛒 <span class="count" id="navCartCount">0</span></a>
+    </div>
+  </div>
+</nav>
+
+<header class="hero" style="padding-bottom:10px;text-align:left;">
+  <div class="container">
+    <h1 style="font-size:2rem;">Your Cart</h1>
+    <p id="cartCanteenName" style="margin:6px 0 0;"></p>
+  </div>
+</header>
+
+<main class="container">
+  <div class="cart-layout" id="cartLayout"></div>
+</main>
+
+<footer>QuickBite — built for busy breaks 🍔</footer>
+
+<div class="toast" id="toast"></div>
+
+<script src="js/data.js"></script>
+<script>
+  let cart = Store.getCart();
+
+  function showToast(msg) {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    setTimeout(() => t.classList.remove('show'), 3200);
+  }
+
+  function render() {
+    // Drop anything that vanished/went out of stock since it was added
+    const { removedNames } = Store.sanitizeCart();
+    if (removedNames.length) showToast(`Removed (no longer available): ${removedNames.join(', ')}`);
+    cart = Store.getCart();
+
+    const layout = document.getElementById('cartLayout');
+    const itemIds = Object.keys(cart.items || {});
+
+    if (itemIds.length === 0) {
+      layout.innerHTML = `<div class="empty-state" style="grid-column:1/-1">
+        <div class="icon">🛒</div>
+        <p>Your cart is empty.</p>
+        <a href="index.html" class="btn" style="margin-top:14px;">Browse Canteens</a>
+      </div>`;
+      document.getElementById('cartCanteenName').textContent = '';
+      return;
+    }
+
+    const canteen = Store.getCanteen(cart.canteenId);
+    document.getElementById('cartCanteenName').innerHTML = canteen ? `From ${imgTag(canteen.icon, canteen.name, 'chip-img')} ${canteen.name}` : '';
+
+    let subtotal = 0;
+    const itemsHtml = itemIds.map(id => {
+      const item = Store.getMenuItem(id);
+      if (!item) return '';
+      const qty = cart.items[id];
+      const lineTotal = item.price * qty;
+      subtotal += lineTotal;
+      return `
+      <div class="cart-item">
+        <div class="thumb">${imgTag(item.icon, item.name)}</div>
+        <div class="info">
+          <div class="name">${item.name}</div>
+          <div class="price">₹${item.price} × ${qty} = ₹${lineTotal}</div>
+        </div>
+        <div class="qty-stepper">
+          <button data-id="${id}" data-action="dec">−</button>
+          <span>${qty}</span>
+          <button data-id="${id}" data-action="inc">+</button>
+        </div>
+        <button class="remove-btn" data-id="${id}" data-action="remove" title="Remove">✕</button>
+      </div>`;
+    }).join('');
+
+    const eta = canteen ? Store.estimateWaitMinutes(canteen.id) : null;
+
+    layout.innerHTML = `
+      <div>${itemsHtml}</div>
+      <div class="summary-card">
+        <div class="summary-row"><span>Subtotal</span><span>₹${subtotal}</span></div>
+        <div class="summary-row total"><span>Total</span><span>₹${subtotal}</span></div>
+        ${eta !== null ? `<div style="font-size:0.82rem;color:var(--charcoal-soft);margin-top:8px;">⏱️ Estimated wait: ~${eta} min</div>` : ''}
+        <button class="btn full" id="placeOrderBtn" style="margin-top:16px;">Place Order</button>
+      </div>
+    `;
+
+    layout.querySelectorAll('.qty-stepper button').forEach(btn => btn.addEventListener('click', () => {
+      changeQty(btn.dataset.id, btn.dataset.action === 'inc' ? 1 : -1);
+    }));
+    layout.querySelectorAll('.remove-btn').forEach(btn => btn.addEventListener('click', () => {
+      delete cart.items[btn.dataset.id];
+      Store.saveCart(cart);
+      renderNavCartCount();
+      render();
+    }));
+    document.getElementById('placeOrderBtn').addEventListener('click', placeOrder);
+  }
+
+  function changeQty(itemId, delta) {
+    const current = cart.items[itemId] || 0;
+    const next = Math.max(0, current + delta);
+    if (next === 0) delete cart.items[itemId]; else cart.items[itemId] = next;
+    Store.saveCart(cart);
+    renderNavCartCount();
+    render();
+  }
+
+  function placeOrder() {
+    // Final race-condition guard: re-validate every item right before checkout,
+    // in case staff marked something unavailable in the last few seconds.
+    const { removedNames } = Store.sanitizeCart();
+    cart = Store.getCart();
+
+    if (removedNames.length) {
+      showToast(`Couldn't include (just went unavailable): ${removedNames.join(', ')}`);
+      render(); // let them review the adjusted cart and click Place Order again
+      return;
+    }
+
+    const itemIds = Object.keys(cart.items);
+    if (itemIds.length === 0) { render(); return; }
+    if (!cart.canteenId || !Store.getCanteen(cart.canteenId)) {
+      showToast('This canteen is no longer listed. Please start again.');
+      Store.clearCart();
+      render();
+      return;
+    }
+
+    let total = 0;
+    const orderItems = itemIds.map(id => {
+      const item = Store.getMenuItem(id);
+      const qty = cart.items[id];
+      total += item.price * qty;
+      return { name: item.name, icon: item.icon, price: item.price, qty };
+    });
+
+    const order = {
+      id: generateOrderId(),
+      canteenId: cart.canteenId,
+      items: orderItems,
+      total,
+      status: 'preparing',
+      timestamp: Date.now(),
+      etaMinutes: Store.estimateWaitMinutes(cart.canteenId),
+      rating: null
+    };
+    Store.saveOrder(order);
+    Store.addMyOrderId(order.id);
+    Store.clearCart();
+    location.href = `order.html?id=${order.id}`;
+  }
+
+  onCrossTabChange(render);
+  render();
+</script>
+</body>
+</html>
