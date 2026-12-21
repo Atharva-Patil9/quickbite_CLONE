@@ -4,7 +4,7 @@
 
 QuickBite is a college canteen food-ordering web app built entirely with vanilla HTML, CSS, and JavaScript — no frameworks, no build step, just open `index.html` and go.
 
----
+-----
 
 ## ✨ Features
 
